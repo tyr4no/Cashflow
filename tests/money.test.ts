@@ -3,11 +3,70 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { database, second } from './db'
 import type { Report, Category } from '../src/model'
-test('SQL Editor and migration match', () =>
-  assert.deepEqual(
-    readFileSync('supabase/setup.sql'),
-    readFileSync('supabase/migrations/001_cashflow.sql'),
-  ))
+const sql = (path: string) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
+const v1 = 'supabase/migrations/001_cashflow.sql'
+const upgrade = sql('supabase/migrations/002_private_functions.sql')
+test('consolidated setup runs both migrations in one transaction', () => {
+  const base = sql(v1)
+    .replace('CashFlow v1.', 'CashFlow v2.')
+    .trimEnd()
+    .replace(/commit;$/, '')
+  assert.equal(sql('supabase/setup.sql'), base + '\n' + upgrade.slice(upgrade.indexOf('create schema')))
+})
+
+test('upgrading a populated v1 preserves the ledger, audit triggers and client permissions', async () => {
+  const { db, rpc } = await database(v1)
+  try {
+    const b = await rpc('cash_write', {
+      op: 'create',
+      p: { name: 'Shop', currency: 'USD', zone: 'UTC' },
+    })
+    const categories = (await rpc('cash_read', { op: 'categories', b })) as Category[]
+    const id = crypto.randomUUID()
+    const category = categories.find((c) => c.direction === 'credit')!.id
+    await rpc('cash_write', {
+      b,
+      op: 'new',
+      expected: 0,
+      p: { id, category, day: '2024-03-01', direction: 'credit', amount: '42.11' },
+    })
+    await db.exec('reset role; grant all on sequence categories_position_seq to authenticated,anon')
+    await db.exec(upgrade)
+    await db.exec('set role authenticated')
+    assert.equal(((await rpc('cash_read', { b, op: 'report' })) as Report).net, '42.11')
+    await rpc('cash_write', { b, op: 'delete', expected: 1, p: { id } })
+    const audit = await db.query<{ action: string }>(
+      'select action from audit_logs where record_id=$1 order by created_at',
+      [id],
+    )
+    assert.deepEqual(audit.rows.map((r) => r.action).sort(), [
+      'transactions INSERT',
+      'transactions UPDATE',
+    ])
+    await rpc('cash_write', { b, op: 'restore', expected: 2, p: { id } })
+    assert.equal(((await rpc('cash_read', { b, op: 'report' })) as Report).net, '42.11')
+    const permissions = await db.query(`select
+      has_function_privilege('anon','public.cash_write(uuid,text,jsonb,bigint)','execute') as anon_write,
+      has_function_privilege('anon','public.cash_read(uuid,text,jsonb)','execute') as anon_read,
+      has_schema_privilege('anon','cashflow_private','usage') as anon_private,
+      has_function_privilege('authenticated','cashflow_private.cf_audit()','execute') as client_audit,
+      has_sequence_privilege('authenticated','public.categories_position_seq','update') as client_position,
+      has_sequence_privilege('anon','public.categories_position_seq','usage') as anon_position,
+      exists (select 1 from pg_proc where pronamespace='public'::regnamespace and prosecdef) as exposed_definer`)
+    assert.deepEqual(permissions.rows[0], {
+      anon_write: false,
+      anon_read: false,
+      anon_private: false,
+      client_audit: false,
+      client_position: false,
+      anon_position: false,
+      exposed_definer: false,
+    })
+  } finally {
+    await db.close()
+  }
+})
+
 test('cashbook', async (t) => {
   const { db, rpc } = await database()
   const setup = { name: 'Shop', zone: 'Asia/Beirut', currency: 'USD' }
@@ -135,7 +194,17 @@ test('cashbook', async (t) => {
     await db.exec(`set app.uid='${second}'`)
     await assert.rejects(read())
     await assert.rejects(write('new', tx('Personal', 15)))
-    assert.equal((await db.query('select * from transactions')).rows.length, 0)
+    for (const table of ['businesses', 'transactions', 'categories', 'audit_logs']) {
+      assert.equal((await db.query(`select * from ${table}`)).rows.length, 0)
+    }
+    await assert.rejects(
+      db.query("select cashflow_private.cash_write($1,'delete',$2,$3)", [
+        b,
+        JSON.stringify({ id: sales.id }),
+        expected,
+      ]),
+      /denied/,
+    )
     assert.equal(await rpc('cash_read', { op: 'home', p: { options: true } }), null)
     const b2 = await rpc('cash_write', { op: 'create', p: setup })
     await assert.rejects(rpc('cash_write', { op: 'create', p: setup }), /conflict/)
@@ -161,7 +230,11 @@ test('cashbook', async (t) => {
       rpc('cash_write', { b: b2, op: 'new', expected: 1, p: { ...sales, id: crypto.randomUUID() } }),
     )
     await db.exec('reset role;set role anon')
-    await assert.rejects(read())
+    await assert.rejects(read(), /permission denied/)
+    await assert.rejects(rpc('cash_write', { op: 'create', p: setup }), /permission denied/)
+    for (const table of ['businesses', 'transactions', 'categories', 'audit_logs']) {
+      await assert.rejects(db.query(`select * from ${table}`), /permission denied/)
+    }
   })
   await db.close()
 })

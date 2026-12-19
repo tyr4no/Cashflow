@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, type UseFormRegisterReturn } from 'react-hook-form'
 import { z } from 'zod'
 import { toast } from 'sonner'
 import { LogOut, ArrowRight, Eye, EyeOff } from 'lucide-react'
@@ -24,12 +24,61 @@ const titles = {
   reset: 'Choose a new password',
 }
 type Mode = keyof typeof titles
-type Credentials = { email: string; password: string }
+type Credentials = { email: string; password: string; confirmPassword: string }
+
+function matchPassword(value: string, { password }: Credentials) {
+  return value === password || (value ? 'Passwords do not match.' : 'Confirm your new password.')
+}
+function PasswordField({
+  label,
+  field,
+  error,
+  placeholder,
+  current = false,
+}: {
+  label: string
+  field: UseFormRegisterReturn
+  error?: string
+  placeholder?: string
+  current?: boolean
+}) {
+  const [visible, reveal] = useState(false)
+  const id = field.name
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="relative">
+        <input
+          id={id}
+          style={{ paddingRight: 48 }}
+          type={visible ? 'text' : 'password'}
+          autoComplete={current ? 'current-password' : 'new-password'}
+          placeholder={placeholder}
+          aria-invalid={!!error}
+          aria-describedby={error ? id + '-error' : undefined}
+          {...field}
+        />
+        <button
+          type="button"
+          className="icon eye"
+          aria-label={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}
+          onClick={() => reveal(!visible)}
+        >
+          {visible ? <EyeOff /> : <Eye />}
+        </button>
+      </div>
+      {error && (
+        <small id={id + '-error'} role="alert">
+          {error}
+        </small>
+      )}
+    </div>
+  )
+}
 const origin = location.origin + '/'
 export function Auth({ reset, done }: { reset: boolean; done: () => void }) {
   const [view, set] = useState<Mode>('login'),
-    [message, notify] = useState(''),
-    [visible, reveal] = useState(false)
+    [message, notify] = useState('')
   const mode = reset ? 'reset' : view
   const {
     register,
@@ -37,12 +86,11 @@ export function Auth({ reset, done }: { reset: boolean; done: () => void }) {
     reset: clear,
     formState: { errors, isSubmitting },
     setError,
-  } = useForm<Credentials>()
+  } = useForm<Credentials>({ shouldUnregister: true })
   function change(m: Mode) {
     set(m)
     clear()
     notify('')
-    reveal(false)
   }
   const submit = handleSubmit(async ({ email, password }) => {
     try {
@@ -97,30 +145,31 @@ export function Auth({ reset, done }: { reset: boolean; done: () => void }) {
             <small role="alert">{errors.email?.message}</small>
           </label>
         )}
-        {mode !== 'forgot' && (
-          <label>
-            Password
-            <div className="relative">
-              <input
-                style={{ paddingRight: 48 }}
-                type={visible ? 'text' : 'password'}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                {...register('password', {
-                  validate: (v) =>
-                    v?.length >= (mode === 'login' ? 1 : 10) || 'Check your password length.',
-                })}
-              />
-              <button
-                type="button"
-                className="icon eye"
-                aria-label="Show or hide password"
-                onClick={() => reveal(!visible)}
-              >
-                {visible ? <EyeOff /> : <Eye />}
-              </button>
-            </div>
-            <small role="alert">{errors.password?.message}</small>
-          </label>
+        {mode === 'login' && (
+          <PasswordField
+            current
+            label="Password"
+            field={register('password', { required: 'Enter your password.' })}
+            error={errors.password?.message}
+          />
+        )}
+        {mode === 'reset' && (
+          <>
+            <PasswordField
+              label="New password"
+              field={register('password', {
+                required: 'Enter a new password.',
+                minLength: { value: 10, message: 'Use at least 10 characters.' },
+                deps: 'confirmPassword',
+              })}
+              error={errors.password?.message}
+            />
+            <PasswordField
+              label="Confirm password"
+              field={register('confirmPassword', { validate: matchPassword })}
+              error={errors.confirmPassword?.message}
+            />
+          </>
         )}
         {errors.root && <small role="alert">{errors.root.message}</small>}
         {message && <p className="credit">{message}</p>}
@@ -254,9 +303,15 @@ export function Settings() {
     register,
     handleSubmit,
     setError,
+    resetField,
     formState: { isSubmitting, errors },
-  } = useForm<{ name: string; email: string; password: string }>({
-    defaultValues: { name: user.user_metadata.display_name ?? '', email: user.email },
+  } = useForm<Credentials & { name: string }>({
+    defaultValues: {
+      name: user.user_metadata.display_name ?? '',
+      email: user.email,
+      password: '',
+      confirmPassword: '',
+    },
   })
   const submit = handleSubmit(async (v) => {
     const { error } = await api.auth.updateUser(
@@ -268,10 +323,13 @@ export function Settings() {
       { emailRedirectTo: origin },
     )
     if (error) setError('root', { message: 'Update failed. Sign in again and check your details.' })
-    else
+    else {
+      resetField('password')
+      resetField('confirmPassword')
       toast.success(
         v.email === user.email ? 'Account updated' : 'Check both inboxes to confirm your email change.',
       )
+    }
   })
   return (
     <div className="two">
@@ -290,16 +348,21 @@ export function Settings() {
             Email
             <input required type="email" {...register('email')} />
           </label>
-          <label>
-            New password
-            <input
-              type="password"
-              autoComplete="new-password"
-              placeholder="Leave blank to keep current"
-              minLength={10}
-              {...register('password')}
-            />
-          </label>
+          <PasswordField
+            label="New password"
+            placeholder="Leave blank to keep current"
+            field={register('password', {
+              minLength: { value: 10, message: 'Use at least 10 characters.' },
+              deps: 'confirmPassword',
+            })}
+            error={errors.password?.message}
+          />
+          <PasswordField
+            label="Confirm password"
+            placeholder="Repeat your new password"
+            field={register('confirmPassword', { validate: matchPassword })}
+            error={errors.confirmPassword?.message}
+          />
           <small role="alert">{errors.root?.message}</small>
           <button disabled={isSubmitting}>Save account</button>
         </form>

@@ -70,7 +70,10 @@ test('admin-provisioned login, inline categories, financial results, history, ex
   page,
 }) => {
   const reads: string[] = []
+  const updates: string[][] = []
   page.on('request', (req) => {
+    if (req.method() === 'PUT' && new URL(req.url()).pathname.endsWith('/user'))
+      updates.push(Object.keys(req.postDataJSON()))
     if (req.method() === 'POST' && req.url().endsWith('/rpc/cash_read'))
       reads.push(req.postDataJSON().op)
   })
@@ -163,6 +166,40 @@ test('admin-provisioned login, inline categories, financial results, history, ex
   await expect(page.getByText('No categories here')).toBeVisible()
   const biz = (await local.rpc('cash_read', { b: null, op: 'home' })) as { id: string; revision: number }
   const cats = (await local.rpc('cash_read', { b: biz.id, op: 'categories' })) as Category[]
+  await local.rpc('cash_write', {
+    b: biz.id,
+    expected: biz.revision++,
+    op: 'new',
+    p: {
+      id: crypto.randomUUID(),
+      category: cats.find((c) => c.direction === 'credit')!.id,
+      day: '2011-03-04',
+      direction: 'credit',
+      amount: 25,
+    },
+  })
+  await page.goto('/reports')
+  await expect(page.locator('.metric.net h2')).toHaveText('$299.00')
+  await page.getByLabel('Period', { exact: true }).selectOption('Lifetime')
+  await expect(page.locator('.metric.net h2')).toHaveText('$324.00')
+  await expect(page.locator('tbody')).toContainText('2011-03-01')
+  await expect(page.getByText('Summary by month')).toBeVisible()
+  await expect(page.getByText(/prior period|Compared with/)).toHaveCount(0)
+  const lifetime = page.waitForEvent('download')
+  await click('CSV')
+  await (await lifetime).saveAs('test-results/lifetime.csv')
+  const contents = readFileSync('test-results/lifetime.csv', 'utf8')
+  expect(contents).toContain('"Period","Lifetime"')
+  expect(contents).toContain('"Total","525.00","201.00","324.00","7"')
+  expect(contents).not.toContain('Previous')
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.locator('.meta')).toContainText('Lifetime')
+  await expect(page.locator('.meta')).toBeVisible()
+  await page.emulateMedia({ media: 'screen' })
+  await page.getByLabel('Direction').selectOption('debit')
+  await expect(page.locator('.metric.net h2')).toHaveText('−$201.00')
+  await page.getByLabel('Period', { exact: true }).selectOption('This month')
+  await expect(page.locator('.compare')).toBeVisible()
   const today = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Beirut' }))
   for (let i = 1; i < today.getDate(); i++) {
     const c = cats[i % 3]
@@ -210,10 +247,24 @@ test('admin-provisioned login, inline categories, financial results, history, ex
   }
   await page.goto('/reset')
   await expect(page.getByText('Choose a new password')).toBeVisible()
-  await page.locator('input[type=password]').fill('new-local-password')
+  const password = page.getByLabel('New password', { exact: true })
+  const confirmation = page.getByLabel('Confirm password', { exact: true })
+  await password.fill('new-local-password')
+  await click('Save password')
+  await expect(page.getByText('Confirm your new password.')).toBeVisible()
+  await confirmation.fill('different-password')
+  await click('Save password')
+  await expect(page.getByText('Passwords do not match.')).toBeVisible()
+  expect(updates).toHaveLength(0)
+  await confirmation.fill('new-local-password')
   await click('Save password')
   await expect(page.locator('.metric.net')).toBeVisible()
+  expect(updates).toHaveLength(1)
+  expect(updates[0]).toContain('password')
+  expect(updates[0]).not.toContain('confirmPassword')
   await page.setViewportSize({ width: 320, height: 710 })
+  await page.getByLabel('Period', { exact: true }).selectOption('Lifetime')
+  await expect(page.locator('.meta')).toContainText('Lifetime')
   for (const path of ['transactions', 'reports', 'categories', 'settings']) {
     await page.goto('/' + path)
     await expect(page.locator('main.content section').first()).toBeVisible()
@@ -222,6 +273,21 @@ test('admin-provisioned login, inline categories, financial results, history, ex
       .toBeLessThanOrEqual(1)
     await page.screenshot({ path: 'test-results/' + path + '.png' })
   }
+  await password.fill('local-testing-123')
+  await confirmation.fill('local-testing-124')
+  await click('Save account')
+  await expect(page.getByText('Passwords do not match.')).toBeVisible()
+  expect(updates).toHaveLength(1)
+  await confirmation.fill('local-testing-123')
+  await click('Save account')
+  await expect(password).toHaveValue('')
+  await expect(confirmation).toHaveValue('')
+  expect(updates[1]).toContain('password')
+  expect(updates[1]).not.toContain('confirmPassword')
+  await page.getByLabel('Display name').fill('Owner')
+  await click('Save account')
+  await expect.poll(() => updates.length).toBe(3)
+  expect(updates[2]).not.toContain('password')
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByText('Welcome back')).toBeVisible()
   expect(errors).toEqual([])

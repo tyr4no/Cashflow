@@ -62,9 +62,11 @@ export const periods = [
   'This quarter',
   'This year',
   'Last year',
+  'Lifetime',
   'Custom',
 ]
 export function range(day: string, period: string, week: number) {
+  if (period === 'Lifetime') return { start: '', end: '' }
   const now = parseISO(day),
     month = startOfMonth(now),
     year = startOfYear(now),

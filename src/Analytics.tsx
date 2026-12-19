@@ -59,9 +59,11 @@ function Cards({ data, prev }: { data: Report; prev?: Totals }) {
               <span>{labels[k]}</span>
             </div>
             <h2>{fmt(data[k])}</h2>
-            <p>
-              <b>{change}</b> vs prior period
-            </p>
+            {prev && (
+              <p>
+                <b>{change}</b> vs prior period
+              </p>
+            )}
           </section>
         )
       })}
@@ -266,11 +268,13 @@ export default function Analytics({ reports = false }: { reports?: boolean }) {
   const [period, pick] = useState('This month'),
     [custom, set] = useState(() => range(day, period, biz.week)),
     [selection, change] = useState({ category: '', direction: '' }),
-    [group, groupBy] = useState('day')
+    [groupOverride, groupBy] = useState<string>()
+  const lifetime = period === 'Lifetime'
+  const group = groupOverride ?? (lifetime ? 'month' : 'day')
   const { start, end } = period === 'Custom' ? custom : range(day, period, biz.week)
-  const valid = !!start && !!end && start <= end && end <= day && start >= '1900-01-01'
+  const valid = lifetime || (!!start && !!end && start <= end && end <= day && start >= '1900-01-01')
   const filters = { ...selection, start, end, group, recent: !reports }
-  const previous = valid ? prior(start, end) : { start: '', end: '' }
+  const previous = valid && !lifetime ? prior(start, end) : null
   const report = useData<Report & { previous: Totals }>('report', filters, valid)
   const data = report.data
   const generated = new Date().toISOString()
@@ -283,10 +287,10 @@ export default function Analytics({ reports = false }: { reports?: boolean }) {
   ].join(' · ')
   function csv() {
     if (!data) return
-    download('CashFlow-' + start + '-' + end, [
+    download(lifetime ? 'CashFlow-Lifetime' : 'CashFlow-' + start + '-' + end, [
       ['Business', biz.name],
       ['Currency', biz.currency],
-      ['Period', start, end],
+      lifetime ? ['Period', 'Lifetime'] : ['Period', start, end],
       ['Generated', generated],
       ['Direction', selection.direction || 'Both'],
       ['Category', lookup.get(selection.category)?.name || 'All'],
@@ -294,8 +298,18 @@ export default function Analytics({ reports = false }: { reports?: boolean }) {
       ['Period start', 'Credit', 'Debit', 'Net balance', 'Count'],
       ...data.groups.map((g) => [g.day, g.credit, g.debit, g.net, g.n]),
       ['Total', data.credit, data.debit, data.net, data.n],
-      ['Previous', previous.start, previous.end],
-      ['Previous totals', data.previous.credit, data.previous.debit, data.previous.net, data.previous.n],
+      ...(previous
+        ? [
+            ['Previous', previous.start, previous.end],
+            [
+              'Previous totals',
+              data.previous.credit,
+              data.previous.debit,
+              data.previous.net,
+              data.previous.n,
+            ],
+          ]
+        : []),
       [],
       ['Category', 'Direction', 'Total', 'Share of direction', 'Count'],
       ...data.categories.map((s) => [
@@ -375,17 +389,17 @@ export default function Analytics({ reports = false }: { reports?: boolean }) {
               <p>Generated {generated}</p>
             </div>
             <div className="between wrap meta">
-              <span>
-                {pretty(start)} – {pretty(end)}
-              </span>
+              <span>{lifetime ? 'Lifetime' : pretty(start) + ' – ' + pretty(end)}</span>
               <span>
                 {data.n} transactions · {biz.currency}
               </span>
             </div>
-            <Cards data={data} prev={data.previous} />
-            <p className="compare">
-              Compared with {pretty(previous.start)} – {pretty(previous.end)}
-            </p>
+            <Cards data={data} prev={previous ? data.previous : undefined} />
+            {previous && (
+              <p className="compare">
+                Compared with {pretty(previous.start)} – {pretty(previous.end)}
+              </p>
+            )}
             <Trends group={group} groups={data.groups} />
             <div className="two">
               {directions.map((d) => (
