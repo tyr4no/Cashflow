@@ -1,0 +1,21 @@
+import { PGlite } from '@electric-sql/pglite'
+import { readFileSync } from 'node:fs'
+export const uid = '00000000-0000-4000-8000-000000000001'
+export const second = uid.slice(0, -1) + '2'
+export async function database() {
+  const db = new PGlite()
+  await db.exec(`create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key);
+ insert into auth.users values('${uid}'),('${second}');create function auth.uid() returns uuid language sql as $$select current_setting('app.uid')::uuid$$;
+ grant usage on schema auth to authenticated;set app.uid='${uid}';`)
+  await db.exec(readFileSync('supabase/setup.sql', 'utf8'))
+  await db.exec('set role authenticated')
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    const params = name === 'cash_write' ? ['b', 'op', 'p', 'expected'] : ['b', 'op', 'p']
+    const { rows } = await db.query<{ value: unknown }>(
+      `select ${name === 'cash_write' ? 'cash_write' : 'cash_read'}(${params.map((_, i) => '$' + (i + 1)).join(',')}) value`,
+      params.map((k) => (k === 'p' ? JSON.stringify(args.p ?? {}) : (args[k] ?? null))),
+    )
+    return rows[0].value
+  }
+  return { db, rpc }
+}

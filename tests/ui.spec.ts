@@ -1,0 +1,228 @@
+import { readFileSync } from 'node:fs'
+import { test, expect, type Page } from '@playwright/test'
+import { database, uid } from './db'
+import type { Category } from '../src/model'
+let local: Awaited<ReturnType<typeof database>>
+test.beforeAll(async () => {
+  local = await database()
+})
+test.afterAll(async () => {
+  await local.db.close()
+})
+const user = {
+  id: uid,
+  aud: 'authenticated',
+  role: 'authenticated',
+  email: 'owner@example.test',
+  app_metadata: {},
+  user_metadata: {},
+  created_at: new Date().toISOString(),
+}
+async function connect(page: Page) {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.route('http://127.0.0.1:54991/**', async (route) => {
+    const req = route.request(),
+      path = new URL(req.url()).pathname
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*',
+      'access-control-allow-methods': 'GET,POST,PUT,OPTIONS',
+    }
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    if (path.endsWith('/signup')) {
+      errors.push('Unexpected public signup request')
+      return route.fulfill({ status: 403, headers, json: { message: 'Registration disabled' } })
+    }
+    if (path.includes('/rpc/')) {
+      try {
+        const value = await local.rpc(path.split('/').pop()!, req.postDataJSON())
+        await route.fulfill({ body: JSON.stringify(value), contentType: 'application/json', headers })
+      } catch (e) {
+        await route.fulfill({ json: { message: (e as Error).message }, status: 400, headers })
+      }
+    } else if (path.endsWith('/token'))
+      await route.fulfill({
+        json: {
+          user,
+          access_token: 'local-test',
+          token_type: 'bearer',
+          refresh_token: 'only-test',
+          expires_in: 3600,
+        },
+        headers,
+      })
+    else
+      await route.fulfill({
+        json: path.endsWith('/user') ? user : {},
+        headers,
+      })
+  })
+  await page.goto('/')
+  return errors
+}
+async function login(page: Page) {
+  await page.getByLabel('Email address').fill(user.email)
+  await page.locator('input[type=password]').fill('localtesting')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+}
+test('admin-provisioned login, inline categories, financial results, history, exports and small screens', async ({
+  page,
+}) => {
+  const reads: string[] = []
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().endsWith('/rpc/cash_read'))
+      reads.push(req.postDataJSON().op)
+  })
+  const errors = await connect(page)
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click({ timeout: 4500 })
+  await expect(page.getByText('Welcome back')).toBeVisible()
+  await expect(page.getByText(/register|create account|sign up|verification/i)).toHaveCount(0)
+  await click('Forgot password?')
+  await page.getByLabel('Email address').fill(user.email)
+  await click('Send reset link')
+  await expect(page.getByText(/reset link will/)).toBeVisible()
+  await login(page)
+  await page.getByLabel('Business name').fill('Riverside Market')
+  await click('Create business')
+  await expect(page.getByText('Total Credit')).toBeVisible()
+  const dialog = page.getByRole('dialog')
+  reads.length = 0
+  await click('Add credit')
+  await dialog.getByLabel(/Amount/).fill('500')
+  await click('Choose category')
+  await dialog.getByText('Daily Revenue').click()
+  await click('Save transaction')
+  await expect(page.locator('.metric.credit h2')).toHaveText('$500.00')
+  expect(reads).toEqual(['report'])
+  await click('Add debit')
+  await dialog.getByLabel(/Amount/).fill('0')
+  await click('Choose category')
+  await click('Create category')
+  await dialog.getByLabel('Category name').fill('Water Bottle')
+  await click('Create category')
+  await expect(dialog.getByText('Water Bottle')).toBeVisible()
+  await click('Save transaction')
+  await expect(dialog.getByText(/positive amount/)).toBeVisible()
+  await dialog.getByLabel(/Amount/).fill('1')
+  await click('Save transaction')
+  await expect(page.locator('.metric.net h2')).toHaveText('$499.00')
+  for (const [name, n] of Object.entries({
+    Inventory: 100,
+    Family: 50,
+    Personal: 30,
+    Electricity: 20,
+  })) {
+    await click('Add debit')
+    await click('Choose category')
+    await dialog.getByPlaceholder('Search categories').fill(name)
+    await dialog.getByPlaceholder('Search categories').press('Enter')
+    await dialog.getByLabel(/Amount/).fill(String(n))
+    await click('Save transaction')
+    await expect(dialog).toHaveCount(0)
+  }
+  await expect(page.locator('.metric.net h2')).toHaveText('$299.00')
+  await page.getByRole('link', { name: 'Reports' }).click()
+  await expect(page.locator('tbody tr').last()).toContainText('$299.00')
+  await page.getByLabel('Group by').selectOption('week')
+  await expect(page.getByText('Summary by week')).toBeVisible()
+  const file = page.waitForEvent('download')
+  await click('CSV')
+  await (await file).saveAs('test-results/report.csv')
+  expect(readFileSync('test-results/report.csv', 'utf8')).toContain('"Personal","debit","30.00"')
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.getByText(/Financial report/)).toBeVisible()
+  const pdf = await page.pdf({ path: 'test-results/report.pdf', preferCSSPageSize: true })
+  expect(pdf.length).toBeGreaterThan(7000)
+  await page.emulateMedia({ media: 'screen' })
+  await page.getByLabel('Direction').selectOption('debit')
+  await expect(page.locator('.metric.net h2')).toHaveText('−$201.00')
+  await page.getByRole('link', { name: 'Transactions' }).click()
+  await page.getByRole('searchbox').fill('Water Bottle')
+  await expect(page.locator('button.entry')).toHaveCount(1)
+  await page.locator('button.entry').click()
+  await click('Delete')
+  await click('Move to deleted')
+  await expect(page.getByText('No entries for this selection')).toBeVisible()
+  await click('Deleted')
+  await page.locator('button.entry').click()
+  await click('Restore transaction')
+  await click('History')
+  await expect(page.locator('button.entry')).toHaveCount(1)
+  const csv = page.waitForEvent('download')
+  await click('Export CSV')
+  await (await csv).saveAs('test-results/history.csv')
+  const history = readFileSync('test-results/history.csv', 'utf8')
+  expect(history.split('\r\n')).toHaveLength(6)
+  expect(history).toContain('"debit","Water Bottle"')
+  await page.getByRole('link', { name: 'Categories' }).click()
+  await click('archive Water Bottle')
+  await click('Archived')
+  await click('restore Water Bottle')
+  await expect(page.getByText('No categories here')).toBeVisible()
+  const biz = (await local.rpc('cash_read', { b: null, op: 'home' })) as { id: string; revision: number }
+  const cats = (await local.rpc('cash_read', { b: biz.id, op: 'categories' })) as Category[]
+  const today = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Beirut' }))
+  for (let i = 1; i < today.getDate(); i++) {
+    const c = cats[i % 3]
+    await local.rpc('cash_write', {
+      b: biz.id,
+      expected: biz.revision++,
+      op: 'new',
+      p: {
+        id: crypto.randomUUID(),
+        category: c.id,
+        direction: c.direction,
+        day: [
+          today.getFullYear(),
+          String(today.getMonth() + 1).padStart(2, '0'),
+          String(i).padStart(2, '0'),
+        ].join('-'),
+        amount: 123 + ((i * 13) % 97),
+        description: 'Counter sales',
+      },
+    })
+  }
+  await page.goto('/')
+  for (const width of [320, 375, 390, 430, 768, 1024, 1366, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.locator('.metric.credit')).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    await page.waitForTimeout(180)
+    expect
+      .soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), String(width))
+      .toBeLessThanOrEqual(1)
+    await page.screenshot({ path: 'test-results/home-' + width + '.png', fullPage: true })
+    if (width === 320) {
+      await click('Add')
+      await page.getByRole('dialog').getByText('Add debit').click()
+      await click('Choose category')
+      await expect(dialog.getByText('Family')).toHaveCount(1)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeVisible()
+      await page.keyboard.press('Escape')
+      await click('More')
+      await page.getByRole('dialog').getByText('Settings').click()
+      await expect(page.getByText('Business preferences')).toBeVisible()
+      await page.getByRole('link', { name: 'Home' }).click()
+    }
+  }
+  await page.goto('/reset')
+  await expect(page.getByText('Choose a new password')).toBeVisible()
+  await page.locator('input[type=password]').fill('new-local-password')
+  await click('Save password')
+  await expect(page.locator('.metric.net')).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 710 })
+  for (const path of ['transactions', 'reports', 'categories', 'settings']) {
+    await page.goto('/' + path)
+    await expect(page.locator('main.content section').first()).toBeVisible()
+    expect
+      .soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path)
+      .toBeLessThanOrEqual(1)
+    await page.screenshot({ path: 'test-results/' + path + '.png' })
+  }
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByText('Welcome back')).toBeVisible()
+  expect(errors).toEqual([])
+})
