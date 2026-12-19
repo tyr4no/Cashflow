@@ -273,6 +273,7 @@ test('admin-provisioned login, inline categories, financial results, history, ex
       .toBeLessThanOrEqual(1)
     await page.screenshot({ path: 'test-results/' + path + '.png' })
   }
+  await expect(page.locator('input[type="email"], input[name="email"]')).toHaveCount(0)
   await password.fill('local-testing-123')
   await confirmation.fill('local-testing-124')
   await click('Save account')
@@ -288,6 +289,7 @@ test('admin-provisioned login, inline categories, financial results, history, ex
   await click('Save account')
   await expect.poll(() => updates.length).toBe(3)
   expect(updates[2]).not.toContain('password')
+  for (const fields of updates) expect(fields).not.toContain('email')
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByText('Welcome back')).toBeVisible()
   expect(errors).toEqual([])

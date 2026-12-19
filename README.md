@@ -14,7 +14,7 @@ VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_REPLACE_ME
 ```
 
-5. In Authentication → Users choose **Add user → Create new user**. Enter the customer's actual email address and a unique strong password, enable **Auto Confirm User** if offered and create the account. Use a secure channel for credentials. Use Create rather than an email invitation. Run npm run dev and open http://localhost:5173. Sign in directly. A first-time user names their private business and chooses a currency and time zone. Defaults are USD, Asia/Beirut and Monday. Every account has full application features for its own records. Only the Supabase project administrators provision accounts. Users may reset forgotten passwords by email. Password recovery and email address changes are separate from initial sign-in.
+5. In Authentication → Users choose **Add user → Create new user**. Enter the customer's actual email address and a unique strong password, enable **Auto Confirm User** if offered and create the account. Use a secure channel for credentials. Use Create rather than an email invitation. Run npm run dev and open http://localhost:5173. Sign in directly. A first-time user names their private business and chooses a currency and time zone. Defaults are USD, Asia/Beirut and Monday. Every account has full application features for its own records. Only the Supabase project administrators provision accounts. Users may reset forgotten passwords by email. Settings lets users update their display name and password. Direct login email change requests to the Supabase project administrator.
 6. Use Add credit, choose Daily Revenue, enter today's amount and save. Use Add debit for every outgoing amount. Tap a transaction for details, edits, duplication or recoverable deletion. Restore from Transactions → Deleted. Use Settings for business details, account changes and data management.
 
 ## Upgrade from the original setup
@@ -53,7 +53,7 @@ npm audit
 
 The browser checks use installed Google Chrome. Run them sequentially. Playwright launches Vite on 127.0.0.1 port 4175 and intercepts a test-only loopback Supabase endpoint. The separate PWA check uses port 4178 and an isolated build under test-results. Database tests run the actual SQL in disposable PGlite with local Auth role stubs. No development transactions are seeded in production. Screenshots, CSV and PDF are generated under test-results.
 
-Before live use, verify that public signup is disabled, a manually created account can sign in immediately, password recovery mail and links, sign-out and session expiry, email changes, real PostgREST grants and isolation using two accounts, concurrent saves from two devices, production headers, phone installation and physical printing. Confirm rollback and restore procedures in staging.
+Before live use, verify that public signup is disabled, a manually created account can sign in immediately, password recovery mail and links, sign-out and session expiry, profile updates, real PostgREST grants and isolation using two accounts, concurrent saves from two devices, production headers, phone installation and physical printing. Confirm rollback and restore procedures in staging.
 
 ## Account isolation and performance
 

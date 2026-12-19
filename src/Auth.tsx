@@ -24,9 +24,9 @@ const titles = {
   reset: 'Choose a new password',
 }
 type Mode = keyof typeof titles
-type Credentials = { email: string; password: string; confirmPassword: string }
+type PasswordFields = { password: string; confirmPassword: string }
 
-function matchPassword(value: string, { password }: Credentials) {
+function matchPassword(value: string, { password }: PasswordFields) {
   return value === password || (value ? 'Passwords do not match.' : 'Confirm your new password.')
 }
 function PasswordField({
@@ -86,7 +86,7 @@ export function Auth({ reset, done }: { reset: boolean; done: () => void }) {
     reset: clear,
     formState: { errors, isSubmitting },
     setError,
-  } = useForm<Credentials>({ shouldUnregister: true })
+  } = useForm<PasswordFields & { email: string }>({ shouldUnregister: true })
   function change(m: Mode) {
     set(m)
     clear()
@@ -305,30 +305,23 @@ export function Settings() {
     setError,
     resetField,
     formState: { isSubmitting, errors },
-  } = useForm<Credentials & { name: string }>({
+  } = useForm<PasswordFields & { name: string }>({
     defaultValues: {
       name: user.user_metadata.display_name ?? '',
-      email: user.email,
       password: '',
       confirmPassword: '',
     },
   })
   const submit = handleSubmit(async (v) => {
-    const { error } = await api.auth.updateUser(
-      {
-        data: { display_name: v.name },
-        ...(v.email !== user.email ? { email: v.email } : {}),
-        ...(v.password ? { password: v.password } : {}),
-      },
-      { emailRedirectTo: origin },
-    )
+    const { error } = await api.auth.updateUser({
+      data: { display_name: v.name },
+      ...(v.password ? { password: v.password } : {}),
+    })
     if (error) setError('root', { message: 'Update failed. Sign in again and check your details.' })
     else {
       resetField('password')
       resetField('confirmPassword')
-      toast.success(
-        v.email === user.email ? 'Account updated' : 'Check both inboxes to confirm your email change.',
-      )
+      toast.success('Account updated')
     }
   })
   return (
@@ -343,10 +336,6 @@ export function Settings() {
           <label>
             Display name
             <input maxLength={70} {...register('name')} />
-          </label>
-          <label>
-            Email
-            <input required type="email" {...register('email')} />
           </label>
           <PasswordField
             label="New password"
