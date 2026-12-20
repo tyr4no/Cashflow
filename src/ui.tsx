@@ -208,8 +208,9 @@ export function Picker({
   create?: () => void
   all?: boolean
 }) {
-  const [shown, set] = useState(false),
+  const [shown, set] = useState<false | 'browse' | 'search'>(false),
     [q, search] = useState('')
+  const searchInput = useRef<HTMLInputElement>(null)
   const trigger = useRef<HTMLButtonElement>(null),
     container = useRef<HTMLDivElement>(null)
   const current = options.find((c) => c.id === value)
@@ -229,7 +230,7 @@ export function Picker({
   function pick(id: string) {
     choose(id)
     set(false)
-    trigger.current?.focus()
+    trigger.current?.focus({ preventScroll: true })
   }
   return (
     <div
@@ -247,11 +248,15 @@ export function Picker({
       <button
         type="button"
         className="pick"
-        aria-expanded={shown}
+        aria-expanded={!!shown}
         ref={trigger}
-        onClick={() => {
+        onClick={(e) => {
+          // Keep the software keyboard closed until a touch user requests search.
+          const browse =
+            e.detail !== 0 && !window.matchMedia('(hover: hover) and (pointer: fine)').matches
+          if (!shown && browse) e.currentTarget.focus({ preventScroll: true })
           search('')
-          set(!shown)
+          set(shown ? false : browse ? 'browse' : 'search')
         }}
       >
         {current && <Badge cat={current} />}
@@ -259,9 +264,21 @@ export function Picker({
         <ChevronRight className="ml-auto rotate-90" />
       </button>
       {shown && (
-        <div className="options">
+        <div
+          className="options"
+          onMouseDown={(e) => {
+            // Safari synthesizes mousedown before click. Keep search focused until
+            // the tap completes so keyboard dismissal cannot move the tapped row.
+            if (
+              document.activeElement === searchInput.current &&
+              (e.target as Element).closest('button')
+            )
+              e.preventDefault()
+          }}
+        >
           <input
-            autoFocus
+            ref={searchInput}
+            autoFocus={shown === 'search'}
             placeholder="Search categories"
             aria-label="Search categories"
             value={q}

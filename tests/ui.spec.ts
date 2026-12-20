@@ -3,10 +3,10 @@ import { test, expect, type Page } from '@playwright/test'
 import { database, uid } from './db'
 import type { Category } from '../src/model'
 let local: Awaited<ReturnType<typeof database>>
-test.beforeAll(async () => {
+test.beforeEach(async () => {
   local = await database()
 })
-test.afterAll(async () => {
+test.afterEach(async () => {
   await local.db.close()
 })
 const user = {
@@ -293,4 +293,37 @@ test('admin-provisioned login, inline categories, financial results, history, ex
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByText('Welcome back')).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test.describe('Touch category picker', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+  test('one tap selects a category before and after searching', async ({ page }) => {
+    const errors = await connect(page)
+    await login(page)
+    await page.getByLabel('Business name').fill('Mobile shop')
+    await page.getByRole('button', { name: 'Create business' }).tap()
+    await page.getByRole('button', { name: 'Add', exact: true }).tap()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText('Add debit').tap()
+    const picker = dialog.locator('.pick')
+    const search = dialog.getByPlaceholder('Search categories')
+    await picker.tap()
+    await expect(search).toBeVisible()
+    await expect(search).not.toBeFocused()
+    await dialog.getByRole('button', { name: /^Rent/ }).tap()
+    await expect(picker).toContainText('Rent')
+    await expect(search).toHaveCount(0)
+    await picker.tap()
+    await search.tap()
+    await expect(search).toBeFocused()
+    await search.fill('fam')
+    await dialog.getByRole('button', { name: /^Family/ }).tap()
+    await expect(picker).toContainText('Family')
+    await expect(search).toHaveCount(0)
+    await dialog.getByLabel(/Amount/).fill('8')
+    await dialog.getByRole('button', { name: 'Save transaction' }).tap()
+    await expect(page.locator('.metric.debit h2')).toHaveText('$8.00')
+    await expect(page.locator('button.entry')).toContainText('Family')
+    expect(errors).toEqual([])
+  })
 })
