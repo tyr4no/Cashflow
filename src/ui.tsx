@@ -210,7 +210,7 @@ export function Picker({
 }) {
   const [shown, set] = useState<false | 'browse' | 'search'>(false),
     [q, search] = useState('')
-  const searchInput = useRef<HTMLInputElement>(null)
+  const tap = useRef<{ button: HTMLButtonElement; x: number; y: number } | null>(null)
   const trigger = useRef<HTMLButtonElement>(null),
     container = useRef<HTMLDivElement>(null)
   const current = options.find((c) => c.id === value)
@@ -266,18 +266,41 @@ export function Picker({
       {shown && (
         <div
           className="options"
-          onMouseDown={(e) => {
-            // Safari synthesizes mousedown before click. Keep search focused until
-            // the tap completes so keyboard dismissal cannot move the tapped row.
+          onTouchStart={(e) => {
+            const button = (e.target as Element).closest('button')
+            const point = e.touches[0]
+            tap.current =
+              button && e.touches.length === 1 ? { button, x: point.clientX, y: point.clientY } : null
+          }}
+          onTouchMove={(e) => {
+            const start = tap.current
+            const point = e.touches[0]
             if (
-              document.activeElement === searchInput.current &&
-              (e.target as Element).closest('button')
+              start &&
+              (e.touches.length !== 1 ||
+                Math.hypot(point.clientX - start.x, point.clientY - start.y) > 8)
             )
-              e.preventDefault()
+              tap.current = null
+          }}
+          onTouchCancel={() => {
+            tap.current = null
+          }}
+          onTouchEnd={(e) => {
+            const start = tap.current
+            tap.current = null
+            if (!start || e.touches.length || !e.cancelable) return
+            const point = e.changedTouches[0]
+            if (!start.button.contains(document.elementFromPoint(point.clientX, point.clientY))) return
+            // Activate the original row before Safari can blur or retarget the tap.
+            // Cancel its follow-up click so it cannot hit the form underneath.
+            e.preventDefault()
+            start.button.click()
+          }}
+          onMouseDown={(e) => {
+            if ((e.target as Element).closest('button')) e.preventDefault()
           }}
         >
           <input
-            ref={searchInput}
             autoFocus={shown === 'search'}
             placeholder="Search categories"
             aria-label="Search categories"

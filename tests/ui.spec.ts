@@ -310,8 +310,56 @@ test.describe('Touch category picker', () => {
     await picker.tap()
     await expect(search).toBeVisible()
     await expect(search).not.toBeFocused()
-    await dialog.getByRole('button', { name: /^Rent/ }).tap()
+    const centered = async () => {
+      await expect
+        .poll(() =>
+          dialog.evaluate((el) => {
+            const r = el.getBoundingClientRect()
+            return Math.max(
+              Math.abs(r.x + r.width / 2 - innerWidth / 2),
+              Math.abs(r.y + r.height / 2 - innerHeight / 2),
+            )
+          }),
+        )
+        .toBeLessThan(2)
+    }
+    await centered()
+    const rent = dialog.getByRole('button', { name: /^Rent/ })
+    await rent.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      for (const [type, dy] of [
+        ['touchstart', 0],
+        ['touchmove', 18],
+        ['touchend', 18],
+      ] as const) {
+        const point = new Touch({
+          identifier: 1,
+          target: el,
+          clientX: rect.left + 30,
+          clientY: rect.top + 10 + dy,
+        })
+        el.dispatchEvent(
+          new TouchEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            touches: type === 'touchend' ? [] : [point],
+            changedTouches: [point],
+          }),
+        )
+      }
+    })
+    await expect(picker).toContainText('Choose category')
+    await expect(search).toBeVisible()
+    // Reproduce a browser dropping its synthetic click after a touch.
+    await page.evaluate(() => {
+      document.addEventListener('touchend', (e) => e.preventDefault(), { once: true, passive: false })
+    })
+    await rent.tap()
     await expect(picker).toContainText('Rent')
+    await centered()
+    await picker.tap()
+    await dialog.getByRole('button', { name: /^Inventory/ }).tap()
+    await expect(picker).toContainText('Inventory')
     await expect(search).toHaveCount(0)
     await picker.tap()
     await search.tap()
