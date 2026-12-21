@@ -33,6 +33,10 @@ export async function save(biz: Business | null, op: string, p: Payload, revisio
     expected: revision ?? null,
   })
   if (error) {
+    if (error.message === 'read_only') {
+      void cache.invalidateQueries({ queryKey: ['home'] })
+      throw Error('Your account is read-only. Contact your administrator to restore editing.')
+    }
     const errors: Record<string, string> = {
       conflict: 'Records changed. Reopen this form and check the latest entries.',
       currency: 'Currency is locked once a transaction has been recorded.',

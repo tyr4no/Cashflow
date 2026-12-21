@@ -12,7 +12,7 @@ import {
   subYears,
   differenceInCalendarDays,
 } from 'date-fns'
-export type Business = Database['public']['Tables']['businesses']['Row']
+export type Business = Database['public']['Tables']['businesses']['Row'] & { read_only?: boolean }
 export type Category = Pick<
   Database['public']['Tables']['categories']['Row'],
   'id' | 'direction' | 'name' | 'color' | 'icon' | 'archived'

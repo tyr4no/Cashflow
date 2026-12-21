@@ -6,7 +6,7 @@ import type { Category } from './model'
 import { Empty, Badge, Failure, Loading, Modal } from './ui'
 import { actions } from './Editor'
 export default function Categories() {
-  const { busy, open, write, fmt } = useBook()
+  const { biz, busy, open, write, fmt } = useBook()
   const result = useData<Category[]>('categories')
   const [q, search] = useState(''),
     [archived, set] = useState(false),
@@ -44,10 +44,12 @@ export default function Categories() {
           <h2>Organize your cashbook</h2>
           <p>All-time activity · Archived categories keep their history.</p>
         </div>
-        <button className="primary" onClick={() => open({ type: 'category' })}>
-          <Plus />
-          New category
-        </button>
+        {!biz.read_only && (
+          <button className="primary" onClick={() => open({ type: 'category' })}>
+            <Plus />
+            New category
+          </button>
+        )}
       </div>
       <section className="panel">
         <div className="between pad wrap">
@@ -80,38 +82,40 @@ export default function Categories() {
               {c.direction === 'credit' ? '+' : '−'}
               {fmt(c.total ?? '0')}
             </strong>
-            <div className="row tools">
-              {Object.entries(actions)
-                .filter(([k]) =>
-                  k === 'archive'
-                    ? !archived
-                    : k === 'restore'
-                      ? archived
-                      : k === 'remove'
-                        ? !c.used
-                        : true,
-                )
-                .map(([k, Icon]) => (
-                  <button
-                    key={k}
-                    className="icon"
-                    aria-label={k + ' ' + c.name}
-                    title={k}
-                    disabled={
-                      busy ||
-                      (k === 'up' && (!!q || i === 0)) ||
-                      (k === 'down' && (!!q || i === list.length - 1))
-                    }
-                    onClick={() => act(k, c)}
-                  >
-                    <Icon />
-                  </button>
-                ))}
-            </div>
+            {!biz.read_only && (
+              <div className="row tools">
+                {Object.entries(actions)
+                  .filter(([k]) =>
+                    k === 'archive'
+                      ? !archived
+                      : k === 'restore'
+                        ? archived
+                        : k === 'remove'
+                          ? !c.used
+                          : true,
+                  )
+                  .map(([k, Icon]) => (
+                    <button
+                      key={k}
+                      className="icon"
+                      aria-label={k + ' ' + c.name}
+                      title={k}
+                      disabled={
+                        busy ||
+                        (k === 'up' && (!!q || i === 0)) ||
+                        (k === 'down' && (!!q || i === list.length - 1))
+                      }
+                      onClick={() => act(k, c)}
+                    >
+                      <Icon />
+                    </button>
+                  ))}
+              </div>
+            )}
           </div>
         ))}
       </section>
-      {remove && (
+      {!biz.read_only && remove && (
         <Modal title="Delete unused category?" close={() => confirm(undefined)} busy={busy}>
           <div className="pad stack">
             Permanently delete {remove.name}?<small role="alert">{error}</small>

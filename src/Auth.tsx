@@ -333,37 +333,50 @@ export function Settings() {
     <div className="two">
       <section className="panel pad stack">
         <h2>Business preferences</h2>
-        <BusinessForm key={biz.revision} biz={biz} />
+        {biz.read_only ? (
+          <>
+            <strong>{biz.name}</strong>
+            <p>
+              {biz.currency} · {biz.zone}
+            </p>
+          </>
+        ) : (
+          <BusinessForm key={biz.revision} biz={biz} />
+        )}
       </section>
       <div className="stack">
-        <form className="panel pad stack" onSubmit={submit}>
-          <h2>Account</h2>
-          <label>
-            Display name
-            <input maxLength={70} {...register('name')} />
-          </label>
-          <PasswordField
-            label="New password"
-            placeholder="Leave blank to keep current"
-            field={register('password', {
-              minLength: passwordLengthRule,
-              deps: 'confirmPassword',
-            })}
-            error={errors.password?.message}
-          />
-          <PasswordField
-            label="Confirm password"
-            placeholder="Repeat your new password"
-            field={register('confirmPassword', { validate: matchPassword })}
-            error={errors.confirmPassword?.message}
-          />
-          <small role="alert">{errors.root?.message}</small>
-          <button disabled={isSubmitting}>Save account</button>
-        </form>
+        {!biz.read_only && (
+          <form className="panel pad stack" onSubmit={submit}>
+            <h2>Account</h2>
+            <label>
+              Display name
+              <input maxLength={70} {...register('name')} />
+            </label>
+            <PasswordField
+              label="New password"
+              placeholder="Leave blank to keep current"
+              field={register('password', {
+                minLength: passwordLengthRule,
+                deps: 'confirmPassword',
+              })}
+              error={errors.password?.message}
+            />
+            <PasswordField
+              label="Confirm password"
+              placeholder="Repeat your new password"
+              field={register('confirmPassword', { validate: matchPassword })}
+              error={errors.confirmPassword?.message}
+            />
+            <small role="alert">{errors.root?.message}</small>
+            <button disabled={isSubmitting}>Save account</button>
+          </form>
+        )}
         <section className="panel pad stack">
           <h2>Manage data</h2>
-          <Link to="/categories">Manage categories →</Link>
-          <Link to="/transactions?trash=1">Restore deleted entries →</Link>
+          <Link to="/categories">{biz.read_only ? 'View categories' : 'Manage categories'} →</Link>
+          <Link to="/transactions?trash=1">
+            {biz.read_only ? 'View deleted entries' : 'Restore deleted entries'} →
+          </Link>
           <Link to="/transactions">Export transaction history →</Link>
           <button onClick={logout}>
             <LogOut />

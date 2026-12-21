@@ -223,7 +223,7 @@ export function Editor({ panel }: { panel: Panel }) {
   )
 }
 function Details({ tx, revision }: { tx: Transaction; revision?: number }) {
-  const { fmt, open, lookup, write, busy } = useBook()
+  const { biz, fmt, open, lookup, write, busy } = useBook()
   const [remove, confirm] = useState(false),
     [error, fail] = useState('')
   async function change() {
@@ -250,7 +250,7 @@ function Details({ tx, revision }: { tx: Transaction; revision?: number }) {
         </h1>
         <p>{pretty(tx.day)}</p>
         <div>{tx.description}</div>
-        {tx.deleted ? (
+        {biz.read_only ? null : tx.deleted ? (
           <button disabled={busy} onClick={change}>
             <RotateCcw />
             Restore transaction

@@ -6,12 +6,14 @@ import type { Report, Category } from '../src/model'
 const sql = (path: string) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
 const v1 = 'supabase/migrations/001_cashflow.sql'
 const upgrade = sql('supabase/migrations/002_private_functions.sql')
-test('consolidated setup runs both migrations in one transaction', () => {
+test('consolidated setup runs all migrations in one transaction', () => {
   const base = sql(v1)
-    .replace('CashFlow v1.', 'CashFlow v2.')
+    .replace('CashFlow v1.', 'CashFlow v3.')
     .trimEnd()
     .replace(/commit;$/, '')
-  assert.equal(sql('supabase/setup.sql'), base + '\n' + upgrade.slice(upgrade.indexOf('create schema')))
+  const v2 = upgrade.slice(upgrade.indexOf('create schema'), upgrade.indexOf('notify pgrst'))
+  const v3 = sql('supabase/migrations/003_client_access.sql').split('begin;\n')[1]
+  assert.equal(sql('supabase/setup.sql'), base + '\n' + v2 + v3)
 })
 
 test('upgrading a populated v1 preserves the ledger, audit triggers and client permissions', async () => {

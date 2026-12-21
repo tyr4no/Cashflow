@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
-import { database, uid } from './db'
+import { database, uid, second } from './db'
 import type { Category } from '../src/model'
 let local: Awaited<ReturnType<typeof database>>
 test.beforeEach(async () => {
@@ -383,4 +383,61 @@ test.describe('Touch category picker', () => {
     await expect(page.locator('button.entry')).toContainText('Family')
     expect(errors).toEqual([])
   })
+})
+
+test('read-only still supports sign-in, transaction details and reports', async ({ page }) => {
+  const { db, rpc } = local
+  const b = await rpc('cash_write', { op: 'create', p: { name: 'Shop', currency: 'USD', zone: 'UTC' } })
+  const cats = (await rpc('cash_read', { op: 'categories', b })) as Category[]
+  const c = cats.find((x) => x.direction === 'credit')!
+  await rpc('cash_write', {
+    b,
+    op: 'new',
+    expected: 0,
+    p: {
+      id: crypto.randomUUID(),
+      category: c.id,
+      direction: c.direction,
+      day: '2024-01-02',
+      amount: 55,
+    },
+  })
+  async function access(action: string, version: string) {
+    await db.exec('set role service_role')
+    await db.query('select public.admin_accounts($1,$2,$3)', [
+      second,
+      action,
+      JSON.stringify({ client: uid, version }),
+    ])
+    await db.exec('set role authenticated')
+  }
+  const errors = await connect(page)
+  await login(page)
+  await page.getByRole('button', { name: 'Add credit' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(/Amount/).fill('30')
+  await dialog.getByText('Choose category').click()
+  await dialog.getByText('Daily Revenue').click()
+  await access('restrict', '0')
+  await dialog.getByText('Save transaction').click()
+  await expect(page.getByText(/Read-only access/)).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText(/Read-only access/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Add transaction|Add credit|Add debit/ })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Reports' }).click()
+  await page.getByLabel('Period', { exact: true }).selectOption('Lifetime')
+  await expect(page.locator('.metric.net h2')).toHaveText('$55.00')
+  await page.getByRole('link', { name: 'Transactions' }).click()
+  await page.locator('button.entry').click()
+  await expect(page.getByText('Transaction details')).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('button')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await page.getByRole('link', { name: 'Categories' }).click()
+  await expect(page.getByText('Daily Revenue')).toBeVisible()
+  await expect(page.locator('.tools, .content button.primary')).toHaveCount(0)
+  await access('activate', '1')
+  await page.reload()
+  await expect(page.getByText('New category')).toBeVisible()
+  expect(errors).toEqual([])
 })

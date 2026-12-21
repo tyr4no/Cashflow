@@ -129,7 +129,12 @@ export default function History() {
           ))}
         </section>
       )}
-      {trash && <p>Deleted entries are excluded from financial reports. Select one to restore it.</p>}
+      {trash && (
+        <p>
+          Deleted entries are excluded from financial reports.{' '}
+          {!biz.read_only && 'Select one to restore it.'}
+        </p>
+      )}
       {invalid ? (
         <small role="alert">Check your date range and amount limits.</small>
       ) : result.isPending ? (
@@ -151,7 +156,7 @@ export default function History() {
               <h2>
                 {result.data.n} {trash ? 'deleted entries' : 'transactions'}
               </h2>
-              <p>Select to {trash ? 'restore' : 'view or edit'}</p>
+              <p>Select to {biz.read_only ? 'view details' : trash ? 'restore' : 'view or edit'}</p>
             </div>
             <Rows
               data={result.data}

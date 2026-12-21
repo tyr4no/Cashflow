@@ -105,14 +105,23 @@ type Home = Business & { options: Category[] }
 function Account({ user }: { user: User }) {
   const home = useQuery({
     queryKey: ['home', user.id],
-    queryFn: () => read<Home | null>(null, 'home', { options: true }),
+    queryFn: () => read<Home | { read_only: true } | null>(null, 'home', { options: true }),
     refetchInterval: 90000,
+    refetchOnWindowFocus: 'always',
   })
   if (home.isPending) return <Loading />
   if (home.isError && !home.data)
     return (
       <Welcome>
         <Failure retry={home.refetch} />
+        <button onClick={logout}>Sign out</button>
+      </Welcome>
+    )
+  if (home.data && !('id' in home.data))
+    return (
+      <Welcome>
+        <h1>Read-only account</h1>
+        <p>Contact your administrator to enable business setup.</p>
         <button onClick={logout}>Sign out</button>
       </Welcome>
     )
@@ -132,13 +141,14 @@ function Shell({ biz, user }: { biz: Home; user: User }) {
   useEffect(() => {
     set(null)
     window.scrollTo(0, 0)
-  }, [pathname])
+  }, [pathname, biz.read_only])
   const day = today(biz.zone, now)
   const open = (p: Panel | null) => {
+    if (biz.read_only && p && p.type !== 'details' && p.type !== 'more') return
     if (!lock.current) set(p ? { revision: biz.revision, ...p } : null)
   }
   async function write(op: string, p: Payload, expected = panel?.revision ?? biz.revision) {
-    if (lock.current) return null
+    if (lock.current || biz.read_only) return null
     lock.current = true
     working(true)
     try {
@@ -218,13 +228,21 @@ function Shell({ biz, user }: { biz: Home; user: User }) {
             <img className="mobile" width="28" src="/mark.svg" alt="" />
             <h1>{page}</h1>
           </div>
-          <button className="primary desktop" onClick={() => open({ type: 'new' })}>
-            <Plus />
-            Add transaction
-          </button>
+          {!biz.read_only && (
+            <button className="primary desktop" onClick={() => open({ type: 'new' })}>
+              <Plus />
+              Add transaction
+            </button>
+          )}
           <span className="mobile truncate">{biz.currency}</span>
         </header>
         <main className="content">
+          {biz.read_only && (
+            <div className="access-notice" role="status">
+              Read-only access. You can view and export records. Contact your administrator to restore
+              editing.
+            </div>
+          )}
           <Suspense fallback={<Loading />}>
             <Routes>
               <Route path="/" element={<Analytics key="home" />} />
@@ -239,9 +257,13 @@ function Shell({ biz, user }: { biz: Home; user: User }) {
         <nav className="bottom mobile">
           {link(0, true)}
           {link(1, true)}
-          <button className="primary" aria-label="Add" onClick={() => open({ type: 'quick' })}>
-            <Plus />
-          </button>
+          {biz.read_only ? (
+            link(2, true)
+          ) : (
+            <button className="primary" aria-label="Add" onClick={() => open({ type: 'quick' })}>
+              <Plus />
+            </button>
+          )}
           {link(3, true)}
           <button onClick={() => open({ type: 'more' })}>
             <Ellipsis />
@@ -249,6 +271,7 @@ function Shell({ biz, user }: { biz: Home; user: User }) {
           </button>
         </nav>
         {panel &&
+          (!biz.read_only || panel.type === 'more' || panel.type === 'details') &&
           (quick || panel.type === 'more' ? (
             <Modal title={quick ? 'Add transaction' : 'More'} close={() => open(null)}>
               <nav className="stack pad">
@@ -265,7 +288,7 @@ function Shell({ biz, user }: { biz: Home; user: User }) {
                   </>
                 ) : (
                   <>
-                    {link(2)}
+                    {!biz.read_only && link(2)}
                     {link(4)}
                     <button onClick={logout}>Sign out</button>
                   </>

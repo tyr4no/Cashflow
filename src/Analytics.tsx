@@ -354,6 +354,7 @@ export default function Analytics({ reports = false }: { reports?: boolean }) {
               </button>
             </>
           ) : (
+            !biz.read_only &&
             directions.map((d) => {
               const Icon = symbols[d]
               return (
