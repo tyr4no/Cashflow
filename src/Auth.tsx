@@ -24,6 +24,11 @@ const titles = {
   reset: 'Choose a new password',
 }
 type Mode = keyof typeof titles
+const minimumPasswordLength = 8
+const passwordLengthRule = {
+  value: minimumPasswordLength,
+  message: `Use at least ${minimumPasswordLength} characters.`,
+}
 type PasswordFields = { password: string; confirmPassword: string }
 
 function matchPassword(value: string, { password }: PasswordFields) {
@@ -127,7 +132,7 @@ export function Auth({ reset, done }: { reset: boolean; done: () => void }) {
             ? 'Sign in to manage your daily finances.'
             : mode === 'forgot'
               ? 'We’ll send a secure link to your email.'
-              : 'Use at least 10 characters for your password.'}
+              : `Use at least ${minimumPasswordLength} characters for your password.`}
         </p>
       </div>
       <form className="stack" onSubmit={submit} noValidate>
@@ -159,7 +164,7 @@ export function Auth({ reset, done }: { reset: boolean; done: () => void }) {
               label="New password"
               field={register('password', {
                 required: 'Enter a new password.',
-                minLength: { value: 10, message: 'Use at least 10 characters.' },
+                minLength: passwordLengthRule,
                 deps: 'confirmPassword',
               })}
               error={errors.password?.message}
@@ -341,7 +346,7 @@ export function Settings() {
             label="New password"
             placeholder="Leave blank to keep current"
             field={register('password', {
-              minLength: { value: 10, message: 'Use at least 10 characters.' },
+              minLength: passwordLengthRule,
               deps: 'confirmPassword',
             })}
             error={errors.password?.message}
